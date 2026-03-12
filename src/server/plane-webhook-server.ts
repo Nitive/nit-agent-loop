@@ -1,5 +1,6 @@
 import http from "node:http"
 import type { DatabaseSync } from "node:sqlite"
+import { createApp, readRawBody, setResponseStatus, toNodeHandler } from "h3"
 import { Webhook } from "svix"
 import {
   getPlaneConfig,
@@ -41,24 +42,6 @@ const isAddressInUseError = (
     error.code === "EADDRINUSE"
   )
 }
-
-const readRequestBody = async (request: http.IncomingMessage) =>
-  new Promise<Buffer>((resolve, reject) => {
-    const chunks: Buffer[] = []
-
-    request.on("error", reject)
-    request.on("data", (chunk: Buffer | string) => {
-      if (typeof chunk === "string") {
-        chunks.push(Buffer.from(chunk))
-        return
-      }
-
-      chunks.push(chunk)
-    })
-    request.on("end", () => {
-      resolve(Buffer.concat(chunks))
-    })
-  })
 
 const listenOnPort = async (server: http.Server, port: number) =>
   new Promise<number>((resolve, reject) => {
@@ -112,29 +95,6 @@ const emitWebhookEvent = (
   })
 }
 
-const toHeaderRecord = (headers: http.IncomingHttpHeaders) => {
-  const record: Record<string, string> = {}
-
-  for (const [key, rawValue] of Object.entries(headers)) {
-    if (rawValue === undefined) {
-      continue
-    }
-
-    if (Array.isArray(rawValue)) {
-      if (rawValue.length === 0) {
-        continue
-      }
-
-      record[key] = rawValue.join(", ")
-      continue
-    }
-
-    record[key] = rawValue
-  }
-
-  return record
-}
-
 const isValidSignature = ({
   payload,
   secret,
@@ -153,71 +113,75 @@ const isValidSignature = ({
   }
 }
 
+const toWebhookPayload = async (event: Parameters<typeof readRawBody>[0]) => {
+  const body = await readRawBody(event, false)
+  if (!body) {
+    return null
+  }
+
+  return Buffer.from(body)
+}
+
 const createPlaneWebhookServer = (
   database: DatabaseSync,
   options: StartPlaneWebhookServerOptions,
-) =>
-  http.createServer((request, response) => {
-    const requestPath = request.url
-      ? new URL(request.url, "http://127.0.0.1").pathname
-      : "/"
+) => {
+  const app = createApp()
 
-    if (request.method === "GET" && requestPath === "/healthz") {
-      response.statusCode = 200
-      response.setHeader("content-type", "application/json")
-      response.end('{"status":"ok"}')
-      return
-    }
-
-    if (request.method === "POST" && requestPath === planeWebhookPath) {
-      void readRequestBody(request)
-        .then((payload) => {
-          const webhookSecret =
-            getPlaneConfig(database).webhookSecret?.trim() ?? ""
-          if (!webhookSecret) {
-            response.statusCode = 503
-            response.setHeader("content-type", "application/json")
-            response.end('{"error":"webhook_secret_not_configured"}')
-            emitWebhookEvent(options, {
-              type: "rejected",
-              reason: "missing_secret",
-            })
-            return
-          }
-
-          if (!isValidSignature({
-            payload,
-            secret: webhookSecret,
-            headers: toHeaderRecord(request.headers),
-          })) {
-            response.statusCode = 403
-            response.setHeader("content-type", "application/json")
-            response.end('{"error":"invalid_signature"}')
-            emitWebhookEvent(options, {
-              type: "rejected",
-              reason: "invalid_signature",
-            })
-            return
-          }
-
-          response.statusCode = 200
-          response.setHeader("content-type", "application/json")
-          response.end('{"ok":true}')
-          emitWebhookEvent(options, { type: "accepted" })
-        })
-        .catch(() => {
-          response.statusCode = 400
-          response.setHeader("content-type", "application/json")
-          response.end('{"error":"invalid_request"}')
-          emitWebhookEvent(options, { type: "invalid_request" })
-        })
-      return
-    }
-
-    response.statusCode = 404
-    response.setHeader("content-type", "application/json")
-    response.end('{"error":"not_found"}')
+  app.get("/healthz", () => {
+    return { status: "ok" }
   })
+
+  app.post(planeWebhookPath, async (event) => {
+    try {
+      const payload = await toWebhookPayload(event)
+      if (payload === null) {
+        setResponseStatus(event, 400)
+        emitWebhookEvent(options, { type: "invalid_request" })
+        return { error: "invalid_request" }
+      }
+
+      const webhookSecret = getPlaneConfig(database).webhookSecret?.trim() ?? ""
+      if (!webhookSecret) {
+        setResponseStatus(event, 503)
+        emitWebhookEvent(options, {
+          type: "rejected",
+          reason: "missing_secret",
+        })
+        return { error: "webhook_secret_not_configured" }
+      }
+
+      if (
+        !isValidSignature({
+          payload,
+          secret: webhookSecret,
+          headers: Object.fromEntries(event.req.headers.entries()),
+        })
+      ) {
+        setResponseStatus(event, 403)
+        emitWebhookEvent(options, {
+          type: "rejected",
+          reason: "invalid_signature",
+        })
+        return { error: "invalid_signature" }
+      }
+
+      emitWebhookEvent(options, { type: "accepted" })
+      return { ok: true }
+    } catch {
+      setResponseStatus(event, 400)
+      emitWebhookEvent(options, { type: "invalid_request" })
+      return { error: "invalid_request" }
+    }
+  })
+
+  app.all("/**", (event) => {
+    setResponseStatus(event, 404)
+    return { error: "not_found" }
+  })
+
+  return http.createServer(toNodeHandler(app))
+}
 
 export const startPlaneWebhookServer = async (
   database: DatabaseSync,
