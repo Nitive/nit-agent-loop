@@ -1,16 +1,11 @@
 import { Select, TextInput } from "@inkjs/ui"
 import { Box, Text, useInput } from "ink"
 import { useEffect, useMemo, useState } from "react"
+import type { ActionLogEntry } from "../services/action-log.js"
 
 type ConfigMessage = {
   tone: "error" | "info" | "success"
   text: string
-}
-
-type EventLog = {
-  id: string
-  message: string
-  timestamp: string
 }
 
 type ConfigField =
@@ -47,7 +42,7 @@ type PlaneConfigScreenProps = {
   projects: ConfigProject[]
   isLoadingProjects: boolean
   projectsError: string | null
-  eventLogs?: EventLog[]
+  eventLogs?: ActionLogEntry[]
   isEventLogsOpen?: boolean
   onToggleEventLogs?: () => void
   onCloseEventLogs?: () => void

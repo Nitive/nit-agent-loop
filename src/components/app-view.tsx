@@ -32,6 +32,7 @@ import {
   type PlaneWebhookEvent,
   type PlaneWebhookServer,
 } from "../server/plane-webhook-server.js"
+import type { ActionLogEntry } from "../services/action-log.js"
 import { PlaneConfigScreen } from "./plane-config.js"
 
 type WorkspaceInfo = {
@@ -43,19 +44,6 @@ type WebhookStatus = {
   text: string
   tone: "error" | "info" | "success"
 }
-
-type EventLog = {
-  id: string
-  message: string
-  timestamp: string
-}
-
-const maxEventLogs = 100
-
-const formatLogTimestamp = (date: Date) =>
-  `${String(date.getHours()).padStart(2, "0")}:${String(
-    date.getMinutes(),
-  ).padStart(2, "0")}:${String(date.getSeconds()).padStart(2, "0")}`
 
 const getWorkspaceOverrideFromEnv = () => {
   const override = process.env.NIT_PLANE_WORKSPACE?.trim()
@@ -219,7 +207,7 @@ const MainScreen = ({
   height: number
   selectedProjectId: string | null
   webhookRefreshTick: number
-  eventLogs: EventLog[]
+  eventLogs: ActionLogEntry[]
   isEventLogsOpen: boolean
   onToggleEventLogs: () => void
   onCloseEventLogs: () => void
@@ -421,11 +409,13 @@ const MainScreen = ({
     }
 
     if (input === "q") {
+      onEventLog("Exit requested from main screen.")
       onExit()
       return
     }
 
     if (input === "c") {
+      onEventLog("Navigation: opened configuration.")
       navigate("/config")
       return
     }
@@ -612,6 +602,7 @@ const ConfigScreen = ({
   isWebhookStatusDetailsOpen,
   onToggleWebhookStatusDetails,
   onCloseWebhookStatusDetails,
+  onCancelConfig,
   onSaveConfig,
 }: {
   width: number
@@ -619,7 +610,7 @@ const ConfigScreen = ({
   planeConfig: PlaneConfig
   webhookUrl: string | null
   planeWebhooksSettingsUrl: string | null
-  eventLogs: EventLog[]
+  eventLogs: ActionLogEntry[]
   isEventLogsOpen: boolean
   onToggleEventLogs: () => void
   onCloseEventLogs: () => void
@@ -630,6 +621,7 @@ const ConfigScreen = ({
   isWebhookStatusDetailsOpen: boolean
   onToggleWebhookStatusDetails: () => void
   onCloseWebhookStatusDetails: () => void
+  onCancelConfig: () => void
   onSaveConfig: (config: {
     workspaceUrl: string
     publicHost: string
@@ -718,6 +710,7 @@ const ConfigScreen = ({
         navigate("/", { replace: true })
       }}
       onCancel={() => {
+        onCancelConfig()
         navigate("/", { replace: true })
       }}
     />
@@ -726,7 +719,7 @@ const ConfigScreen = ({
 
 export const AppView = () => {
   const { exit } = useApp()
-  const { database, useExit } = useAppContext()
+  const { database, useExit, actionLog } = useAppContext()
   useExit()
   const workspaceOverride = useMemo(() => getWorkspaceOverrideFromEnv(), [])
 
@@ -741,7 +734,9 @@ export const AppView = () => {
     tone: "info",
   })
   const [webhookRefreshTick, setWebhookRefreshTick] = useState(0)
-  const [eventLogs, setEventLogs] = useState<EventLog[]>([])
+  const [eventLogs, setEventLogs] = useState<ActionLogEntry[]>(() =>
+    actionLog.getEntries(),
+  )
   const [isEventLogsOpen, setIsEventLogsOpen] = useState(false)
   const [storedPlaneConfig, setStoredPlaneConfig] = useState<PlaneConfig>(() =>
     getPlaneConfig(database),
@@ -752,32 +747,29 @@ export const AppView = () => {
   )
   const setupRequired = !planeConfig.workspaceUrl || !planeConfig.token
 
-  const appendEventLog = useCallback((message: string) => {
-    setEventLogs((current) => {
-      const nextEntry: EventLog = {
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
-        timestamp: formatLogTimestamp(new Date()),
-        message,
-      }
-      const next = [...current, nextEntry]
-      if (next.length <= maxEventLogs) {
-        return next
-      }
+  const logAction = useCallback(
+    (message: string) => {
+      actionLog.log(message)
+    },
+    [actionLog],
+  )
 
-      return next.slice(next.length - maxEventLogs)
+  useEffect(() => {
+    return actionLog.subscribe((entries) => {
+      setEventLogs(entries)
     })
-  }, [])
+  }, [actionLog])
 
   const handleWebhookEvent = useCallback(
     (event: PlaneWebhookEvent) => {
       if (event.type === "accepted") {
-        appendEventLog("Webhook accepted.")
+        logAction("Webhook accepted.")
         setWebhookRefreshTick((current) => current + 1)
         return
       }
 
       if (event.type === "rejected") {
-        appendEventLog(
+        logAction(
           event.reason === "missing_secret"
             ? "Webhook rejected: secret not configured."
             : "Webhook rejected: invalid signature.",
@@ -785,9 +777,9 @@ export const AppView = () => {
         return
       }
 
-      appendEventLog("Webhook rejected: invalid request body.")
+      logAction("Webhook rejected: invalid request body.")
     },
-    [appendEventLog],
+    [logAction],
   )
 
   useEffect(() => {
@@ -818,7 +810,7 @@ export const AppView = () => {
           text: `Webhook server listening on port ${nextServer.port}.`,
           tone: "info",
         })
-        appendEventLog(`Webhook server listening on port ${nextServer.port}.`)
+        logAction(`Webhook server listening on port ${nextServer.port}.`)
       } catch (error) {
         const message = getErrorMessage(error)
         const details = getWebhookErrorDetails(error)
@@ -829,7 +821,7 @@ export const AppView = () => {
           text: `Webhook server error: ${message}`,
           tone: "error",
         })
-        appendEventLog(`Webhook server error: ${message}`)
+        logAction(`Webhook server error: ${message}`)
       }
     }
 
@@ -841,7 +833,7 @@ export const AppView = () => {
         void activeServer.close()
       }
     }
-  }, [appendEventLog, database, handleWebhookEvent])
+  }, [database, handleWebhookEvent, logAction])
 
   const width = process.stdout.columns || 80
   const height = process.stdout.rows || 24
@@ -945,7 +937,7 @@ export const AppView = () => {
                   isEventLogsOpen={isEventLogsOpen}
                   onToggleEventLogs={toggleEventLogs}
                   onCloseEventLogs={closeEventLogs}
-                  onEventLog={appendEventLog}
+                  onEventLog={logAction}
                   onSelectProject={(projectId) => {
                     updateSelectedProject(projectId)
                   }}
@@ -980,6 +972,9 @@ export const AppView = () => {
               isWebhookStatusDetailsOpen={isWebhookStatusDetailsOpen}
               onToggleWebhookStatusDetails={toggleWebhookStatusDetails}
               onCloseWebhookStatusDetails={closeWebhookStatusDetails}
+              onCancelConfig={() => {
+                logAction("Navigation: returned to main screen from configuration.")
+              }}
               onSaveConfig={({
                 workspaceUrl,
                 publicHost,
@@ -990,14 +985,42 @@ export const AppView = () => {
                 const workspaceChanged =
                   storedPlaneConfig.workspaceUrl !== workspaceUrl ||
                   storedPlaneConfig.token !== token
+                const nextSelectedProjectId = workspaceChanged
+                  ? null
+                  : selectedProjectId
+
+                const changedFields: string[] = []
+                if (storedPlaneConfig.workspaceUrl !== workspaceUrl) {
+                  changedFields.push("workspace URL")
+                }
+                if (storedPlaneConfig.publicHost !== publicHost) {
+                  changedFields.push("public host")
+                }
+                if (storedPlaneConfig.token !== token) {
+                  changedFields.push("token")
+                }
+                if (
+                  (storedPlaneConfig.webhookSecret ?? "") !==
+                  (webhookSecret ?? "")
+                ) {
+                  changedFields.push("webhook secret")
+                }
+                if (storedPlaneConfig.selectedProjectId !== nextSelectedProjectId) {
+                  changedFields.push("project")
+                }
 
                 updatePlaneConfig({
                   workspaceUrl,
                   publicHost,
                   token,
                   webhookSecret,
-                  selectedProjectId: workspaceChanged ? null : selectedProjectId,
+                  selectedProjectId: nextSelectedProjectId,
                 })
+                logAction(
+                  changedFields.length === 0
+                    ? "Configuration saved (no changes)."
+                    : `Configuration saved: ${changedFields.join(", ")}.`,
+                )
               }}
             />
           }
