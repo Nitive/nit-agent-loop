@@ -1,5 +1,6 @@
 import http from "node:http"
 import type { DatabaseSync } from "node:sqlite"
+import getPort from "get-port"
 import { createApp, readRawBody, setResponseStatus, toNodeHandler } from "h3"
 import { Webhook } from "svix"
 import {
@@ -190,19 +191,20 @@ export const startPlaneWebhookServer = async (
   const server = createPlaneWebhookServer(database, options)
   const savedPort = getWebhookServerPort(database)
   let resolvedPort: number
+  const preferredPort = await getPort({
+    host: "0.0.0.0",
+    port: savedPort ?? undefined,
+  })
 
-  if (savedPort !== null) {
-    try {
-      resolvedPort = await listenOnPort(server, savedPort)
-    } catch (error) {
-      if (!isAddressInUseError(error)) {
-        throw error
-      }
-
-      resolvedPort = await listenOnPort(server, 0)
+  try {
+    resolvedPort = await listenOnPort(server, preferredPort)
+  } catch (error) {
+    if (!isAddressInUseError(error)) {
+      throw error
     }
-  } else {
-    resolvedPort = await listenOnPort(server, 0)
+
+    const fallbackPort = await getPort({ host: "0.0.0.0" })
+    resolvedPort = await listenOnPort(server, fallbackPort)
   }
 
   const portChanged = savedPort !== resolvedPort

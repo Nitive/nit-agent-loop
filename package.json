@@ -7,6 +7,7 @@
     "@inkjs/ui": "^2.0.0",
     "@makeplane/plane-node-sdk": "^0.2.8",
     "@mariozechner/pi-ai": "^0.57.0",
+    "get-port": "^7.1.0",
     "h3": "2.0.1-rc.16",
     "ink": "^6.8.0",
     "react": "^19.2.4",
