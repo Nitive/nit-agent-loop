@@ -2,7 +2,6 @@ import { useCallback, useMemo, useRef } from "react"
 import { AppView } from "./components/app-view.js"
 import { AppContext, type AppContextValue } from "./hooks/app-context.js"
 import { useExitHandlers } from "./hooks/exit.js"
-import { ActionLogService } from "./services/action-log.js"
 import {
   createAppContextValue,
   createManagedDatabase,
@@ -12,12 +11,8 @@ const useDefaultAppContext = (): AppContextValue => {
   const managedDatabaseRef = useRef<ReturnType<
     typeof createManagedDatabase
   > | null>(null)
-  const actionLogRef = useRef<ActionLogService | null>(null)
   if (managedDatabaseRef.current === null) {
     managedDatabaseRef.current = createManagedDatabase()
-  }
-  if (actionLogRef.current === null) {
-    actionLogRef.current = new ActionLogService()
   }
 
   const closeDatabase = useCallback(() => {
@@ -28,7 +23,6 @@ const useDefaultAppContext = (): AppContextValue => {
     () =>
       createAppContextValue({
         database: managedDatabaseRef.current!.database,
-        actionLog: actionLogRef.current!,
         useExit: () => {
           useExitHandlers(closeDatabase)
         },

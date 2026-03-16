@@ -1,8 +1,15 @@
 import path from "node:path"
-import { DatabaseSync } from "node:sqlite"
+import { Kysely, sql } from "kysely"
+import { SqliteDialect } from "kysely-node-sqlite"
+import { DatabaseSync, type SQLInputValue } from "node:sqlite"
+import {
+  notifyDatabaseTopics,
+  planeConfigTopic,
+  webhookServerPortTopic,
+} from "./reactivity.js"
 
 export const defaultDataDir = path.resolve(process.cwd(), "data")
-export const defaultDatabasePath = path.join(defaultDataDir, "app.sqlite")
+const defaultDatabasePath = path.join(defaultDataDir, "app.sqlite")
 
 const planeWorkspaceUrlKey = "plane.workspace_url"
 const planeTokenKey = "plane.token"
@@ -10,6 +17,43 @@ const planeWebhookSecretKey = "plane.webhook_secret"
 const planeSelectedProjectIdKey = "plane.selected_project_id"
 const planePublicHostKey = "plane.public_host"
 const webhookServerPortKey = "webhook.server_port"
+
+type AppDatabaseSchema = {
+  app_meta: {
+    key: string
+    value: string
+    updated_at: string
+  }
+}
+
+const queryBuilders = new WeakMap<DatabaseSync, Kysely<AppDatabaseSchema>>()
+
+const toSqliteParameters = (
+  parameters: readonly unknown[],
+): SQLInputValue[] => {
+  return parameters as SQLInputValue[]
+}
+
+const getQueryBuilder = (database: DatabaseSync) => {
+  const existing = queryBuilders.get(database)
+  if (existing) {
+    return existing
+  }
+
+  const next = new Kysely<AppDatabaseSchema>({
+    dialect: new SqliteDialect({
+      database,
+      mode: "production",
+      pragmaConfig: {
+        busyTimeout: 5000,
+        foreignKeys: true,
+        journalMode: "WAL",
+      },
+    }),
+  })
+  queryBuilders.set(database, next)
+  return next
+}
 
 export type PlaneConfig = {
   workspaceUrl: string | null
@@ -38,9 +82,15 @@ export const openDatabase = (databasePath = defaultDatabasePath) => {
 }
 
 export const getMetaValue = (database: DatabaseSync, key: string) => {
+  const queryBuilder = getQueryBuilder(database)
+  const compiled = queryBuilder
+    .selectFrom("app_meta")
+    .select("value")
+    .where("key", "=", key)
+    .compile()
   const row = database
-    .prepare("SELECT value FROM app_meta WHERE key = ?")
-    .get(key) as { value: string } | undefined
+    .prepare(compiled.sql)
+    .get(...toSqliteParameters(compiled.parameters)) as { value: string } | undefined
 
   return row?.value ?? null
 }
@@ -50,21 +100,32 @@ export const setMetaValue = (
   key: string,
   value: string,
 ) => {
-  database
-    .prepare(
-      `
-      INSERT INTO app_meta (key, value, updated_at)
-      VALUES (?, ?, CURRENT_TIMESTAMP)
-      ON CONFLICT(key) DO UPDATE SET
-        value = excluded.value,
-        updated_at = CURRENT_TIMESTAMP
-    `,
+  const queryBuilder = getQueryBuilder(database)
+  const compiled = queryBuilder
+    .insertInto("app_meta")
+    .values({
+      key,
+      value,
+      updated_at: sql<string>`CURRENT_TIMESTAMP`,
+    })
+    .onConflict((conflict) =>
+      conflict.column("key").doUpdateSet({
+        value,
+        updated_at: sql<string>`CURRENT_TIMESTAMP`,
+      }),
     )
-    .run(key, value)
+    .compile()
+
+  database.prepare(compiled.sql).run(...toSqliteParameters(compiled.parameters))
 }
 
-export const deleteMetaValue = (database: DatabaseSync, key: string) => {
-  database.prepare("DELETE FROM app_meta WHERE key = ?").run(key)
+const deleteMetaValue = (database: DatabaseSync, key: string) => {
+  const queryBuilder = getQueryBuilder(database)
+  const compiled = queryBuilder
+    .deleteFrom("app_meta")
+    .where("key", "=", key)
+    .compile()
+  database.prepare(compiled.sql).run(...toSqliteParameters(compiled.parameters))
 }
 
 export const getPlaneConfig = (database: DatabaseSync): PlaneConfig => {
@@ -99,10 +160,11 @@ export const savePlaneConfig = (
   setMetaValue(database, planePublicHostKey, config.publicHost || "localhost")
   if (config.selectedProjectId === null) {
     deleteMetaValue(database, planeSelectedProjectIdKey)
-    return
+  } else {
+    setMetaValue(database, planeSelectedProjectIdKey, config.selectedProjectId)
   }
 
-  setMetaValue(database, planeSelectedProjectIdKey, config.selectedProjectId)
+  notifyDatabaseTopics(database, [planeConfigTopic])
 }
 
 export const getWebhookServerPort = (database: DatabaseSync) => {
@@ -125,4 +187,5 @@ export const saveWebhookServerPort = (database: DatabaseSync, port: number) => {
   }
 
   setMetaValue(database, webhookServerPortKey, String(port))
+  notifyDatabaseTopics(database, [webhookServerPortTopic])
 }

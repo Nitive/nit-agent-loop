@@ -1,4 +1,4 @@
-export const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 export const sleep = (ms: number) =>
   new Promise((resolve) => setTimeout(resolve, ms))
@@ -24,6 +24,7 @@ export const waitForStableFrame = async (
   let previousFrame = app.lastFrame() ?? ""
   let previousFrameCount = app.frames?.length ?? 0
   let unchangedCount = 0
+  let lastTestError: unknown = null
 
   for (let index = 0; index < maxAttempts; index += 1) {
     await flush()
@@ -37,7 +38,13 @@ export const waitForStableFrame = async (
       unchangedCount += 1
       if (unchangedCount >= stableFrames) {
         if (options.test) {
-          options.test(currentFrame)
+          try {
+            options.test(currentFrame)
+            return currentFrame
+          } catch (error) {
+            lastTestError = error
+            continue
+          }
         }
 
         return currentFrame
@@ -48,6 +55,10 @@ export const waitForStableFrame = async (
     previousFrame = currentFrame
     previousFrameCount = currentFrameCount
     unchangedCount = 0
+  }
+
+  if (lastTestError instanceof Error) {
+    throw lastTestError
   }
 
   throw new Error("Timed out waiting for a stable TUI frame")

@@ -1,5 +1,4 @@
 import AxiosMockAdapter from "axios-mock-adapter"
-import { FetchMock, defaultFetchMockConfig } from "fetch-mock"
 import fsp from "node:fs/promises"
 import { createRequire } from "node:module"
 import os from "node:os"
@@ -32,16 +31,10 @@ export async function createTestApp(options: CreateTestAppOptions = {}) {
   )
   const planeSdkAxios = planeSdkRequire("axios") as import("axios").AxiosStatic
   const axiosMock = new AxiosMockAdapter(planeSdkAxios)
-  const fetchMock = new FetchMock(defaultFetchMockConfig)
-  const fetch: typeof globalThis.fetch = fetchMock.fetchHandler
 
   cleanupAfterEach.addCleanupStep(() => {
     axiosMock.reset()
     axiosMock.restore()
-  })
-
-  cleanupAfterEach.addCleanupStep(() => {
-    fetchMock.hardReset()
   })
 
   const tempDir =
@@ -62,7 +55,6 @@ export async function createTestApp(options: CreateTestAppOptions = {}) {
     createElement(AppWithContext, {
       context: createAppContextValue({
         database,
-        fetch,
         useExit: () => {},
       }),
     }),
@@ -92,8 +84,6 @@ export async function createTestApp(options: CreateTestAppOptions = {}) {
     database,
     destroy,
     tempDir,
-    fetch,
-    fetchMock,
     axiosMock,
     lastFrame: () => app.lastFrame() ?? "",
     sleep,

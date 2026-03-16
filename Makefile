@@ -33,6 +33,9 @@ install:
 start:
 	pnpm exec tsx src/index.tsx
 
+pglite-example:
+	pnpm exec tsx src/examples/pglite-live-example.tsx
+
 build:
 	pnpm exec tsc -p .
 

@@ -14,7 +14,6 @@ export const planeWebhookPath = "/plane/webhook"
 export type PlaneWebhookServer = {
   close: () => Promise<void>
   port: number
-  portChanged: boolean
 }
 
 export type PlaneWebhookEvent =
@@ -207,14 +206,12 @@ export const startPlaneWebhookServer = async (
     resolvedPort = await listenOnPort(server, fallbackPort)
   }
 
-  const portChanged = savedPort !== resolvedPort
-  if (portChanged) {
+  if (savedPort !== resolvedPort) {
     saveWebhookServerPort(database, resolvedPort)
   }
 
   return {
     close: () => closeServer(server),
     port: resolvedPort,
-    portChanged,
   }
 }

@@ -1,6 +1,6 @@
 type Step = () => void | Promise<void>
 
-export function createCleanupUtils() {
+function createCleanupUtils() {
   let steps: Step[] = []
 
   return {
