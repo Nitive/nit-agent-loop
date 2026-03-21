@@ -27,6 +27,18 @@ bash: check-agent
 	  -o UserKnownHostsFile=$(PWD)/agent/.ssh/container-known-hosts \
 	  -o ProxyCommand="socat - UNIX-CONNECT:$(PWD)/agent/.sock/ssh.sock"
 
+vagrant-up:
+	vagrant up
+
+vagrant-provision:
+	vagrant provision
+
+vagrant-ssh:
+	vagrant ssh
+
+vagrant-destroy:
+	vagrant destroy -f
+
 install:
 	pnpm install
 
