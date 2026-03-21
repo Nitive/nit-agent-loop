@@ -2,7 +2,7 @@ services:
   squid:
     container_name: ${CONTAINER_NAME:-agent}-squid
     build:
-      context: ./agent/squid
+      context: ./src/extensions/builtin/squid
     extra_hosts:
       - "host.docker.internal:host-gateway"
     networks:
@@ -47,7 +47,7 @@ services:
       - ./agent/.sock:/run/agent-sock
       - ./agent/.codex/config.toml:/home/ubuntu/.codex/config.toml
       - ./.agents:/home/ubuntu/.agents
-      - ${HOST_CODEX_AUTH}:/home/ubuntu/.codex/auth.json:ro
+      - ${HOST_CODEX_AUTH:-$HOME/.codex/auth.json}:/home/ubuntu/.codex/auth.json:ro
     cpus: 4
     mem_limit: 5g
 
