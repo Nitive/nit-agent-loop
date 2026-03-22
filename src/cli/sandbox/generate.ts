@@ -1,11 +1,12 @@
+import { createHash } from "node:crypto";
 import fsp from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { stringify } from "yaml";
 import { readSandboxConfig } from "./config.js";
 import { loadConfiguredExtensions } from "./extensions.js";
 import type { DockerComposeFile, DockerPlan, ExtensionContext, SandboxConfig } from "./types.js";
 
-const containerName = "${CONTAINER_NAME:-agent}";
 const hostCodexAuthPath = "${HOST_CODEX_AUTH:-$HOME/.codex/auth.json}";
 const planeWorkspaceUrl = "http://host.docker.internal:10555/main";
 
@@ -36,7 +37,7 @@ export async function generateSandbox(options: GenerateSandboxOptions): Promise<
   await fsp.mkdir(sandboxRoot, { recursive: true });
   await fsp.writeFile(path.join(sandboxRoot, ".gitignore"), "*\n!.gitignore\n");
   await fsp.mkdir(sandboxDir, { recursive: true });
-  await ensureAgentSocketDirectory(workspaceDir);
+  await ensureAgentMountPaths(workspaceDir);
 
   const docker = createBaseDockerPlan(uid, gid);
   const dockerCompose = createBaseDockerCompose(workspaceDir, sandboxDir, uid, gid);
@@ -113,8 +114,9 @@ function createBaseDockerPlan(uid: number, gid: number): DockerPlan {
       `ARG GROUP_ID=${gid}`,
       `RUN existingGroup="$(getent group \${GROUP_ID} | cut -d: -f1 || true)" && \\
     existingUser="$(getent passwd \${USER_ID} | cut -d: -f1 || true)" && \\
-    if [ -n "$existingGroup" ]; then groupdel "$existingGroup"; fi && \\
     if [ -n "$existingUser" ]; then userdel "$existingUser"; fi && \\
+    existingGroup="$(getent group \${GROUP_ID} | cut -d: -f1 || true)" && \\
+    if [ -n "$existingGroup" ]; then groupdel "$existingGroup"; fi && \\
     (userdel ubuntu || echo -n) && \\
     (groupdel ubuntu || echo -n) && \\
     groupadd --gid \${GROUP_ID} --system ubuntu && \\
@@ -140,10 +142,13 @@ function createBaseDockerCompose(
   uid: number,
   gid: number,
 ): DockerComposeFile {
+  const cpuLimit = Math.min(4, Math.max(1, getAvailableCpuCount()));
+  const containerName = createDefaultContainerName(workspaceDir);
+
   return {
     services: {
       agent: {
-        container_name: containerName,
+        container_name: `\${CONTAINER_NAME:-${containerName}}`,
         build: {
           context: relativeDockerPath(sandboxDir, workspaceDir),
           dockerfile: relativeDockerPath(workspaceDir, path.join(sandboxDir, "Dockerfile")),
@@ -169,7 +174,7 @@ function createBaseDockerCompose(
           `${relativeDockerPath(sandboxDir, path.join(workspaceDir, ".agents"))}:/home/ubuntu/.agents`,
           `${hostCodexAuthPath}:/home/ubuntu/.codex/auth.json:ro`,
         ],
-        cpus: 4,
+        cpus: cpuLimit,
         mem_limit: "5g",
       },
     },
@@ -191,6 +196,22 @@ function createBaseDockerCompose(
       },
     },
   };
+}
+
+function getAvailableCpuCount() {
+  return os.availableParallelism?.() ?? os.cpus().length ?? 1;
+}
+
+function createDefaultContainerName(workspaceDir: string) {
+  const workspaceName = path.basename(workspaceDir) || "workspace";
+  const sanitizedWorkspaceName = workspaceName
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 32);
+  const hash = createHash("sha256").update(workspaceDir).digest("hex").slice(0, 8);
+
+  return `agent-${sanitizedWorkspaceName || "workspace"}-${hash}`;
 }
 
 function renderDockerfile(docker: DockerPlan) {
@@ -218,16 +239,18 @@ sudo chmod 1777 /ctmp`,
 sudo chmod 700 ~
 find ~ -type d -user root -print0 | xargs -0 -r -I{} sudo chown "$(id -u):$(id -g)" "{}"`,
     `echo "Setting configuration..."
-git config core.pager delta
-git config interactive.diffFilter "delta --color-only"
-git config delta.navigate true`,
+git config --global core.pager delta
+git config --global interactive.diffFilter "delta --color-only"
+git config --global delta.navigate true`,
     `echo "Installing mise dependencies"
 mise install
 eval "$(mise activate bash)"`,
     `export COREPACK_DEFAULT_TO_LATEST=0
 export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 mkdir -p ~/.local/bin
-corepack enable`,
+if command -v corepack >/dev/null 2>&1; then
+  corepack enable
+fi`,
     `cat <<'EOF' > ~/.bash_aliases
 eval "$(mise activate bash)"
 
@@ -301,10 +324,28 @@ echo "Started"
 exec tail -f /dev/null`;
   }
 
-async function ensureAgentSocketDirectory(workspaceDir: string) {
+async function ensureAgentMountPaths(workspaceDir: string) {
   const socketDir = path.join(workspaceDir, "agent/.sock");
-  await fsp.mkdir(socketDir, { recursive: true });
-  await fsp.chmod(socketDir, 0o700);
+  await Promise.all([
+    fsp.mkdir(socketDir, { recursive: true }),
+    fsp.mkdir(path.join(workspaceDir, "agent/.ssh"), { recursive: true }),
+    fsp.mkdir(path.join(workspaceDir, "agent/.codex"), { recursive: true }),
+    fsp.mkdir(path.join(workspaceDir, ".agents"), { recursive: true }),
+  ]);
+  await fsp.chmod(socketDir, 0o777);
+  await ensureFile(path.join(workspaceDir, "agent/.codex/config.toml"));
+}
+
+async function ensureFile(filePath: string) {
+  try {
+    await fsp.access(filePath);
+  } catch (error) {
+    if (!isMissingFileError(error)) {
+      throw error;
+    }
+
+    await fsp.writeFile(filePath, "");
+  }
 }
 
 function relativeDockerPath(fromPath: string, toPath: string) {

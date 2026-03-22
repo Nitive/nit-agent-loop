@@ -48,8 +48,8 @@ start:
 pglite-example:
 	pnpm exec tsx src/examples/pglite-live-example.tsx
 
-build:
-	pnpm exec tsc -p .
+build: install
+	pnpm exec turbo build
 
 lint:
 	pnpm exec eslint .

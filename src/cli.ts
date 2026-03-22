@@ -29,11 +29,16 @@ Options:
 
 const command = positionals[0];
 
-switch (command) {
-  case "sandbox":
-    await sandboxCommand();
-    break;
-  default:
-    console.error(`Unknown command: ${command}`);
-    process.exit(1);
+try {
+  switch (command) {
+    case "sandbox":
+      await sandboxCommand();
+      break;
+    default:
+      console.error(`Unknown command: ${command}`);
+      process.exit(1);
+  }
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exit(1);
 }

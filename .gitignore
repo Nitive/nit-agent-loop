@@ -6,3 +6,4 @@ tmp/
 .codex/
 .pnpm-store/
 data/
+.turbo/

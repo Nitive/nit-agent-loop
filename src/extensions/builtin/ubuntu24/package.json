@@ -1,0 +1,24 @@
+{
+  "name": "@nitive/nit-extension-ubuntu24",
+  "version": "0.1.0",
+  "type": "module",
+  "files": [
+    "./dist/**/*"
+  ],
+  "description": "nit extension for ubuntu24 sandbox image",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p ."
+  },
+  "keywords": [],
+  "author": "git@nitive.me",
+  "license": "Apache-2.0",
+  "packageManager": "pnpm@10.30.3",
+  "dependencies": {
+    "@nitive/nit-sandbox": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3"
+  }
+}

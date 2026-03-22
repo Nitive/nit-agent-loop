@@ -1,3 +1,5 @@
+import { ExtensionContext } from "./index.js";
+
 export interface NamedExtensionConfigEntry {
   name: string;
   options: Record<string, unknown>;
@@ -26,13 +28,13 @@ export interface DockerComposeFile {
   services: Record<string, DockerComposeService>;
 }
 
-export interface ExtensionContext {
-  workspaceDir: string;
-  sandboxDir: string;
-  config: SandboxConfig;
-  docker: DockerPlan;
-  dockerCompose: DockerComposeFile;
-}
+// export interface ExtensionContext {
+//   workspaceDir: string;
+//   sandboxDir: string;
+//   config: SandboxConfig;
+//   docker: DockerPlan;
+//   dockerCompose: DockerComposeFile;
+// }
 
 export interface Extension<TOptions extends Record<string, unknown> = Record<string, unknown>> {
   name: string;

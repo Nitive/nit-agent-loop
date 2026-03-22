@@ -1,20 +1,8 @@
 {
+  "extends": "./tsconfig.base.json",
+  "include": ["./src/cli.ts"],
   "compilerOptions": {
-    "target": "ES2022",
-    "module": "NodeNext",
-    "moduleResolution": "NodeNext",
-    "strict": true,
-    "jsx": "react-jsx",
-    "outDir": "dist",
-    "types": ["node"],
-    "skipLibCheck": true
-  },
-  "include": ["src/**/*.ts", "src/**/*.tsx"],
-  "exclude": [
-    "src/**/*.test.ts",
-    "src/**/*.test.tsx",
-    "src/**/__tests__/**",
-    "src/test/**",
-    "src/test-helpers/**"
-  ]
+    "rootDir": ".",
+    "outDir": "./dist"
+  }
 }
