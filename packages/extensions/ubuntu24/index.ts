@@ -5,7 +5,7 @@ const ubuntu24Extension: SandboxExtension = {
   apply(context) {
     context.docker.baseImage = "ubuntu:24.04"
     context.docker.systemDependenciesInstallCommands = (dependencies) => [
-      `RUN apt-get update && apt-get install -y ${dependencies.map((dep) => JSON.stringify(dep)).join(" ")}`,
+      `RUN apt-get update && \\    apt-get install -y ${dependencies.map((dep) => JSON.stringify(dep)).join(" \\    ")}`,
     ]
 
     context.docker.addSystemDependencies([

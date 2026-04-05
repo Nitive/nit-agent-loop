@@ -4,6 +4,7 @@ import { omit, unique } from "remeda"
 import * as fsp from "fs/promises"
 import * as yaml from "yaml"
 import { z } from "zod"
+import dedent from "ts-dedent"
 
 const defaultDockerfile = {
   systemDependencies: [] as string[],
@@ -31,8 +32,12 @@ class DockerManager {
     this.dockerfile.instructions.push(`ENV ${name}=${JSON.stringify(value)}`)
   }
 
+  public addRun(commands: string[]): void {
+    this.dockerfile.instructions.push(commands.join(" && \\    "))
+  }
+
   public extendDockerfile(instuction: string): void {
-    this.dockerfile.instructions.push(instuction)
+    this.dockerfile.instructions.push(dedent(instuction))
   }
 
   public prepareDockerfile(): string[] {

@@ -22,7 +22,7 @@ importers:
         version: 0.2.8(@babel/core@7.29.0)(@jest/transform@30.2.0)(@jest/types@30.2.0)(babel-jest@30.2.0(@babel/core@7.29.0))(jest-util@30.2.0)(jest@30.2.0(@types/node@24.12.0))(typescript@5.9.3)
       '@nitive/nit-extension-ubuntu24':
         specifier: workspace:*
-        version: link:src/extensions/builtin/ubuntu24
+        version: link:packages/extensions/ubuntu24
       '@nitive/nit-sandbox':
         specifier: workspace:*
         version: link:packages/sandbox
@@ -109,17 +109,17 @@ importers:
         specifier: ^4.0.18
         version: 4.0.18(@types/node@24.12.0)(tsx@4.21.0)(yaml@2.8.2)
 
-  packages/sandbox:
+  packages/extensions/ubuntu24:
+    dependencies:
+      '@nitive/nit-sandbox':
+        specifier: workspace:*
+        version: link:../../sandbox
     devDependencies:
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
 
-  src/extensions/builtin/ubuntu24:
-    dependencies:
-      '@nitive/nit-sandbox':
-        specifier: workspace:*
-        version: link:../../../../packages/sandbox
+  packages/sandbox:
     devDependencies:
       typescript:
         specifier: ^5.9.3

@@ -1,4 +1,4 @@
 packages:
   - .
   - packages/*
-  - src/extensions/builtin/*
+  - packages/extensions/*

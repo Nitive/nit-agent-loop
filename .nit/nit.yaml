@@ -1,5 +1,7 @@
 extensions:
   - name: "@nitive/nit-extension-ubuntu24"
+  # - name: "@nitive/nit-extension-nodejs"
+  # - name: "@nitive/nit-extension-codex"
   # - name: builtin:codex
   # - name: builtin:kitty
   # - name: builtin:squid
